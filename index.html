@@ -1,0 +1,1194 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+	<meta charset="utf-8">
+	<meta name="generator" content="Hugo 0.88.1" />
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<link href="https://fonts.googleapis.com/css?family=Roboto:300,400,700" rel="stylesheet" type="text/css">
+	<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+	<link rel="stylesheet" href=""https://cdnjs.cloudflare.com/ajax/libs/highlight.js/8.4/styles/github.min.css">
+	<link rel="stylesheet" href="css/custom.css">
+	<link rel="stylesheet" href="css/normalize.css">
+
+	<title>JADE-TTS</title>
+	<link href="css/bootstrap.min.css" rel="stylesheet">
+
+	<script>
+		window.MathJax = {
+			tex: {
+				inlineMath: [["$", "$"], ["\\(", "\\)"]],
+				displayMath: [["$$", "$$"], ["\\[", "\\]"]]
+			},
+			options: {
+				skipHtmlTags: ["script", "noscript", "style", "textarea", "pre", "code"]
+			}
+		};
+	</script>
+	<script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+
+</head>
+
+
+<body data-new-gr-c-s-check-loaded="14.1091.0" data-gr-ext-installed="">
+
+<div class="container" >
+<header role="banner">
+</header>
+<main role="main">
+<article itemscope itemtype="https://schema.org/BlogPosting">
+
+<div class="container pt-5 mt-5 shadow-lg p-5 mb-5 bg-white rounded">
+	<div class="text-center">
+		<h3 style="font-weight: 700;">JADE-TTS: Joint Autoregressive and Diffusion End-to-end Framework for High-Fidelity Speech Synthesis</h3>
+		<strong>Anonymous Submission</strong><br>
+	</div>
+	<p>
+		<b>Abstract.</b>
+		Cascade coarse-to-fine systems have been a widely used paradigm in zero-shot text-to-speech, which integrate the strengths of both autoregressive and non-autoregressive models with explicitly separated hierarchical stages. However, discretized tokens serve as the intermediate representation between the two stages, which introduces an information bottleneck and limits joint optimization.
+To address these limitations, we propose JADE-TTS, a jointly optimized AR--DiT framework that connects the AR and NAR stages with chunk-wise continuous AR hidden states. We further propose Hybrid-Tokenizer, which consists of an extremely low frame rate discrete semantic stream ($12.5\,$Hz) and a continuous acoustic stream ($50\,$Hz, $64\,$dim) designed to maintain high-fidelity synthesis. In addition, a lightweight chunk-wise DiT decodes speech from chunked hidden states with fixed-length chunk processing, which supports native streaming output, reduces first-packet latency, and ensures that the DiT-side decoding time does not grow with sequence length.
+Experiments demonstrate that our method achieves state-of-the-art intelligibility and competitive speaker similarity on bilingual datasets without text normalization. Furthermore, ablation studies confirm that continuous hidden states and joint optimization provide sufficiently strong conditioning to enable high-fidelity synthesis with minimal sampling steps and even without the need for Classifier-Free Guidance (CFG).
+	</p>
+	<p>
+		<b>Contents</b>
+		<ul>
+			<li><a href="#model-overview">Model Overview</a></li>
+			<li><a href="#TTS-results">Text-to-Speech Performance</a></li>
+			<li><a href="#historical-context">The Effect of Historical Context</a></li>
+			<li><a href="#joint-training-impact">The Impact of End-to-End Joint Training</a></li>
+			<li><a href="#cfg-free-performance">CFG Free Performance</a></li>
+    	</ul>
+	</p>
+</div>
+
+
+<div class="container pt-5 mt-5 shadow-lg p-5 mb-5 bg-white rounded">
+	<h2 id="model-overview" style="text-align: center;">Model Overview</h2>
+	<p style="text-align: center;">
+		<img src="pics/overview.png" height="600" width="700">
+	</p>
+	<p style="text-align: center;" >
+		<b>Figure 1.</b> The overview of our method. 
+		(a) Hybrid-Tokenizer training: We employ GLM-4-Voice tokenizer as $\mathcal{E}_{sem}$ to extract semantic tokens and a trainable encoder $\mathcal{E}_{ac}$ to continuous latents, and reconstructed by the decoder $\mathcal{D}$.
+		(b) Text-to-Speech Training: Text and speech prompt tokens will be concatenated for language modeling. The decoder-only transformer predicts the next token and passes the chunk's continuous hidden states to the lightweight DiT, bridging the two stages for end-to-end joint optimization.
+		(c) DiT input sequence: The lightweight chunk DiT conditions on the history latent, the chunk AR hidden states, and the speaker embedding extracted from the prompt to regress the target velocity field from noisy embeddings.
+	</p>
+</div>
+
+<div class="container pt-5 mt-5 shadow-lg p-5 mb-5 bg-white rounded">
+	<h2 id="TTS-results" style="text-align: center;">Text-to-Speech Performance</h2>
+	<p style="text-align: center;">
+		<img src="pics/main_table.png" height="300" width="600">
+	</p>
+	<p style="text-align: center;" >
+		<b>Figure 2.</b> Performance comparison on the SeedTTS test sets. Models are categorized by AR, NAR, Cas. (Cascade), or Joint. $^{\dagger}$ and $^{\ddagger}$ denote results reported in F5-TTS and Llasa, respectively. The best results are in <strong>bold</strong>, and the second-best results are <u>underlined</u>.
+	</p>
+	<br>
+</div>
+
+<div class="container pt-5 mt-5 shadow-lg p-5 mb-5 bg-white rounded">
+	<h2 id="historical-context" style="text-align: center;">The Effect of Historical Context</h2>
+	<br>
+	<p>* Hist-N indicates using N historical chunks.</p>
+	<br>
+	<h5>Text: The only shadow was that of the few scattered pine trees.
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Hist-0</th>
+					<th style="text-align: center">Hist-4</th>
+					<th style="text-align: center">Hist-8</th>
+					<th style="text-align: center">Hist-16</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/prompt/common_voice_en_120405-common_voice_en_120406_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/gt/common_voice_en_120405-common_voice_en_120406.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist0/common_voice_en_120405-common_voice_en_120406.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist4/common_voice_en_120405-common_voice_en_120406.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist8/common_voice_en_120405-common_voice_en_120406.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist16/common_voice_en_120405-common_voice_en_120406.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: It's easy, and yet I've never done it before, he thought.
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Hist-0</th>
+					<th style="text-align: center">Hist-4</th>
+					<th style="text-align: center">Hist-8</th>
+					<th style="text-align: center">Hist-16</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/prompt/common_voice_en_38573-common_voice_en_38570_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/gt/common_voice_en_38573-common_voice_en_38570.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist0/common_voice_en_38573-common_voice_en_38570.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist4/common_voice_en_38573-common_voice_en_38570.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist8/common_voice_en_38573-common_voice_en_38570.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist16/common_voice_en_38573-common_voice_en_38570.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: After all, who doesn't want to overcome new challenges and achieve great heights?
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Hist-0</th>
+					<th style="text-align: center">Hist-4</th>
+					<th style="text-align: center">Hist-8</th>
+					<th style="text-align: center">Hist-16</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/prompt/common_voice_en_123125-common_voice_en_123126_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/gt/common_voice_en_123125-common_voice_en_123126.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist0/common_voice_en_123125-common_voice_en_123126.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist4/common_voice_en_123125-common_voice_en_123126.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist8/common_voice_en_123125-common_voice_en_123126.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist16/common_voice_en_123125-common_voice_en_123126.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: Large brown dog walks up a blue staircase.
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Hist-0</th>
+					<th style="text-align: center">Hist-4</th>
+					<th style="text-align: center">Hist-8</th>
+					<th style="text-align: center">Hist-16</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/prompt/common_voice_en_15265-common_voice_en_15266_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/gt/common_voice_en_15265-common_voice_en_15266.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist0/common_voice_en_15265-common_voice_en_15266.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist4/common_voice_en_15265-common_voice_en_15266.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist8/common_voice_en_15265-common_voice_en_15266.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist16/common_voice_en_15265-common_voice_en_15266.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: Then why should they be surprised when they see one?
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Hist-0</th>
+					<th style="text-align: center">Hist-4</th>
+					<th style="text-align: center">Hist-8</th>
+					<th style="text-align: center">Hist-16</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/prompt/common_voice_en_17784-common_voice_en_17785_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/gt/common_voice_en_17784-common_voice_en_17785.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist0/common_voice_en_17784-common_voice_en_17785.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist4/common_voice_en_17784-common_voice_en_17785.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist8/common_voice_en_17784-common_voice_en_17785.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist16/common_voice_en_17784-common_voice_en_17785.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: 全国恶性肿瘤发病，及死亡第一位的是肺癌。
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Hist-0</th>
+					<th style="text-align: center">Hist-4</th>
+					<th style="text-align: center">Hist-8</th>
+					<th style="text-align: center">Hist-16</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/prompt/00004504-00000108_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/gt/00004504-00000108.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist0/00004504-00000108.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist4/00004504-00000108.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist8/00004504-00000108.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist16/00004504-00000108.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: 女主在等男主回来，事情挺多，不会无聊。
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Hist-0</th>
+					<th style="text-align: center">Hist-4</th>
+					<th style="text-align: center">Hist-8</th>
+					<th style="text-align: center">Hist-16</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/prompt/00004505-00000041_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/gt/00004505-00000041.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist0/00004505-00000041.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist4/00004505-00000041.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist8/00004505-00000041.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist16/00004505-00000041.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: 父母及两位年轻年长的姐姐用各种方式，填补家中的财务大洞。
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Hist-0</th>
+					<th style="text-align: center">Hist-4</th>
+					<th style="text-align: center">Hist-8</th>
+					<th style="text-align: center">Hist-16</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/prompt/00004507-00000092_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/gt/00004507-00000092.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist0/00004507-00000092.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist4/00004507-00000092.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist8/00004507-00000092.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist16/00004507-00000092.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: 更为严重的就是导致单边牙齿，磨损过度引发牙病。
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Hist-0</th>
+					<th style="text-align: center">Hist-4</th>
+					<th style="text-align: center">Hist-8</th>
+					<th style="text-align: center">Hist-16</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/prompt/00004508-00000022_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/gt/00004508-00000022.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist0/00004508-00000022.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist4/00004508-00000022.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist8/00004508-00000022.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist16/00004508-00000022.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: 他的建议迎合了一些，舍不得抛弃财产撤退的日侨，侥幸偷安的心理。
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Hist-0</th>
+					<th style="text-align: center">Hist-4</th>
+					<th style="text-align: center">Hist-8</th>
+					<th style="text-align: center">Hist-16</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/prompt/00004509-00000090_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/gt/00004509-00000090.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist0/00004509-00000090.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist4/00004509-00000090.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist8/00004509-00000090.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/hist_results/hist16/00004509-00000090.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+</div>
+
+<div class="container pt-5 mt-5 shadow-lg p-5 mb-5 bg-white rounded">
+	<h2 id="joint-training-impact" style="text-align: center;">The Impact of End-to-End Joint Training</h2>
+	<br>
+	<ul>
+		<li>Cascade + Disc. denotes cascade with discrete tokens (Disc. means discrete).</li>
+		<li>Cascade + Cont. denotes cascade with continuous latents (detach training; Cont. means continuous).</li>
+		<li>Joint + Cont. denotes joint optimization with continuous latents (Cont. means continuous).</li>
+	</ul>
+	<br>
+	<h5>Text: The only shadow was that of the few scattered pine trees.
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Cascade + Disc.</th>
+					<th style="text-align: center">Cascade + Cont.</th>
+					<th style="text-align: center">Joint + Cont.</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/prompt/common_voice_en_120405-common_voice_en_120406_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/gt/common_voice_en_120405-common_voice_en_120406.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/token/common_voice_en_120405-common_voice_en_120406.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/deatch/common_voice_en_120405-common_voice_en_120406.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/e2e/common_voice_en_120405-common_voice_en_120406.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: It's easy, and yet I've never done it before, he thought.
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Cascade + Disc.</th>
+					<th style="text-align: center">Cascade + Cont.</th>
+					<th style="text-align: center">Joint + Cont.</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/prompt/common_voice_en_38573-common_voice_en_38570_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/gt/common_voice_en_38573-common_voice_en_38570.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/token/common_voice_en_38573-common_voice_en_38570.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/deatch/common_voice_en_38573-common_voice_en_38570.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/e2e/common_voice_en_38573-common_voice_en_38570.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: After all, who doesn't want to overcome new challenges and achieve great heights?
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Cascade + Disc.</th>
+					<th style="text-align: center">Cascade + Cont.</th>
+					<th style="text-align: center">Joint + Cont.</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/prompt/common_voice_en_123125-common_voice_en_123126_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/gt/common_voice_en_123125-common_voice_en_123126.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/token/common_voice_en_123125-common_voice_en_123126.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/deatch/common_voice_en_123125-common_voice_en_123126.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/e2e/common_voice_en_123125-common_voice_en_123126.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: Large brown dog walks up a blue staircase.
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Cascade + Disc.</th>
+					<th style="text-align: center">Cascade + Cont.</th>
+					<th style="text-align: center">Joint + Cont.</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/prompt/common_voice_en_15265-common_voice_en_15266_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/gt/common_voice_en_15265-common_voice_en_15266.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/token/common_voice_en_15265-common_voice_en_15266.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/deatch/common_voice_en_15265-common_voice_en_15266.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/e2e/common_voice_en_15265-common_voice_en_15266.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: Then why should they be surprised when they see one?
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Cascade + Disc.</th>
+					<th style="text-align: center">Cascade + Cont.</th>
+					<th style="text-align: center">Joint + Cont.</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/prompt/common_voice_en_17784-common_voice_en_17785_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/gt/common_voice_en_17784-common_voice_en_17785.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/token/common_voice_en_17784-common_voice_en_17785.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/deatch/common_voice_en_17784-common_voice_en_17785.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/e2e/common_voice_en_17784-common_voice_en_17785.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: 全国恶性肿瘤发病，及死亡第一位的是肺癌。
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Cascade + Disc.</th>
+					<th style="text-align: center">Cascade + Cont.</th>
+					<th style="text-align: center">Joint + Cont.</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/prompt/00004504-00000108_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/gt/00004504-00000108.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/token/00004504-00000108.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/deatch/00004504-00000108.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/e2e/00004504-00000108.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: 女主在等男主回来，事情挺多，不会无聊。
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Cascade + Disc.</th>
+					<th style="text-align: center">Cascade + Cont.</th>
+					<th style="text-align: center">Joint + Cont.</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/prompt/00004505-00000041_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/gt/00004505-00000041.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/token/00004505-00000041.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/deatch/00004505-00000041.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/e2e/00004505-00000041.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: 父母及两位年轻年长的姐姐用各种方式，填补家中的财务大洞。
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Cascade + Disc.</th>
+					<th style="text-align: center">Cascade + Cont.</th>
+					<th style="text-align: center">Joint + Cont.</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/prompt/00004507-00000092_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/gt/00004507-00000092.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/token/00004507-00000092.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/deatch/00004507-00000092.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/e2e/00004507-00000092.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: 更为严重的就是导致单边牙齿，磨损过度引发牙病。
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Cascade + Disc.</th>
+					<th style="text-align: center">Cascade + Cont.</th>
+					<th style="text-align: center">Joint + Cont.</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/prompt/00004508-00000022_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/gt/00004508-00000022.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/token/00004508-00000022.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/deatch/00004508-00000022.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/e2e/00004508-00000022.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: 他的建议迎合了一些，舍不得抛弃财产撤退的日侨，侥幸偷安的心理。
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">Cascade + Disc.</th>
+					<th style="text-align: center">Cascade + Cont.</th>
+					<th style="text-align: center">Joint + Cont.</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/prompt/00004509-00000090_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/gt/00004509-00000090.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/token/00004509-00000090.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/deatch/00004509-00000090.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/joint/e2e/00004509-00000090.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+</div>
+
+<div class="container pt-5 mt-5 shadow-lg p-5 mb-5 bg-white rounded">
+	<h2 id="cfg-free-performance" style="text-align: center;">CFG Free Performance</h2>
+	<br>
+	<p>* w/ CFG indicates using CFG, w/o CFG indicates no CFG.</p>
+	<br>
+	<h5>Text: The only shadow was that of the few scattered pine trees.
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">w/ CFG</th>
+					<th style="text-align: center">w/o CFG</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/prompt/common_voice_en_120405-common_voice_en_120406_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/gt/common_voice_en_120405-common_voice_en_120406.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg/common_voice_en_120405-common_voice_en_120406.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg_free/common_voice_en_120405-common_voice_en_120406.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: It's easy, and yet I've never done it before, he thought.
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">w/ CFG</th>
+					<th style="text-align: center">w/o CFG</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/prompt/common_voice_en_38573-common_voice_en_38570_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/gt/common_voice_en_38573-common_voice_en_38570.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg/common_voice_en_38573-common_voice_en_38570.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg_free/common_voice_en_38573-common_voice_en_38570.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: After all, who doesn't want to overcome new challenges and achieve great heights?
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">w/ CFG</th>
+					<th style="text-align: center">w/o CFG</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/prompt/common_voice_en_123125-common_voice_en_123126_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/gt/common_voice_en_123125-common_voice_en_123126.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg/common_voice_en_123125-common_voice_en_123126.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg_free/common_voice_en_123125-common_voice_en_123126.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: Large brown dog walks up a blue staircase.
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">w/ CFG</th>
+					<th style="text-align: center">w/o CFG</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/prompt/common_voice_en_15265-common_voice_en_15266_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/gt/common_voice_en_15265-common_voice_en_15266.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg/common_voice_en_15265-common_voice_en_15266.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg_free/common_voice_en_15265-common_voice_en_15266.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: Then why should they be surprised when they see one?
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">w/ CFG</th>
+					<th style="text-align: center">w/o CFG</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/prompt/common_voice_en_17784-common_voice_en_17785_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/gt/common_voice_en_17784-common_voice_en_17785.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg/common_voice_en_17784-common_voice_en_17785.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg_free/common_voice_en_17784-common_voice_en_17785.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: 全国恶性肿瘤发病，及死亡第一位的是肺癌。
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">w/ CFG</th>
+					<th style="text-align: center">w/o CFG</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/prompt/00004504-00000108_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/gt/00004504-00000108.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg/00004504-00000108.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg_free/00004504-00000108.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: 女主在等男主回来，事情挺多，不会无聊。
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">w/ CFG</th>
+					<th style="text-align: center">w/o CFG</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/prompt/00004505-00000041_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/gt/00004505-00000041.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg/00004505-00000041.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg_free/00004505-00000041.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: 父母及两位年轻年长的姐姐用各种方式，填补家中的财务大洞。
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">w/ CFG</th>
+					<th style="text-align: center">w/o CFG</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/prompt/00004507-00000092_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/gt/00004507-00000092.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg/00004507-00000092.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg_free/00004507-00000092.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: 更为严重的就是导致单边牙齿，磨损过度引发牙病。
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">w/ CFG</th>
+					<th style="text-align: center">w/o CFG</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/prompt/00004508-00000022_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/gt/00004508-00000022.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg/00004508-00000022.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg_free/00004508-00000022.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+
+	<h5>Text: 他的建议迎合了一些，舍不得抛弃财产撤退的日侨，侥幸偷安的心理。
+	</h5>
+	<div class="table-responsive">
+		<table class="table">
+			<thead>
+				<tr>
+					<th style="text-align: center">Prompt Speaker</th>
+					<th style="text-align: center">Ground Truth</th>
+					<th style="text-align: center">w/ CFG</th>
+					<th style="text-align: center">w/o CFG</th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/prompt/00004509-00000090_prompt.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/gt/00004509-00000090.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg/00004509-00000090.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+					<td style="vertical-align: top; text-align: center">
+							<audio controls="controls" style="width: 150px;"><source src="audios/cfg_free/cfg_free/00004509-00000090.wav" autoplay/>Your browser does not support the audio element.</audio>
+					</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<br>
+</div>
+</article>
+</main>
+</div>
+</body>
+</html>
